@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F1B2D">
+<title>Dockline – fast video and audio downloader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0F1B2D;--panel:#172844;--line:#2A4266;--ink:#E8F0FA;--mut:#8FA6C4;--amb:#FFB938;--teal:#3DD6C6;--r:14px}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;min-height:100dvh;max-width:560px;margin:auto;padding:env(safe-area-inset-top) 16px calc(88px + env(safe-area-inset-bottom))}
+h1,.num,.tabs button,.btn{font-family:'Chakra Petch',system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:baseline;padding-top:14px}
+h1{font-size:20px;font-weight:600;letter-spacing:.02em}
+#ping{color:var(--mut);font-size:13px}
+#hud{position:relative;width:min(60vw,230px);aspect-ratio:1;margin:14px auto 4px}
+#hud svg{width:100%;height:100%}
+.ticks,.scan{transform-box:fill-box;transform-origin:center}
+.ticks{animation:spin 50s linear infinite}
+.scan{opacity:0;transition:opacity .3s}
+#hud.busy .ticks{animation-duration:8s}
+#hud.busy .scan{opacity:1;animation:spin 1.2s linear infinite}
+#arc{transition:stroke-dashoffset .25s}
+@keyframes spin{to{transform:rotate(360deg)}}
+#big{position:absolute;inset:0;display:grid;place-items:center;font-size:34px;font-weight:600}
+#status{text-align:center;color:var(--mut);font-size:14px;min-height:22px;margin-bottom:16px}
+.tabs{position:fixed;left:0;right:0;bottom:0;max-width:560px;margin:auto;display:flex;gap:4px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+.tabs button{flex:1;padding:12px;border:0;border-radius:var(--r);background:none;color:var(--mut);font-size:16px;font-weight:500}
+.tabs button[aria-selected=true]{background:var(--panel);color:var(--amb)}
+input[type=text]{width:100%;padding:14px;border-radius:var(--r);border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:16px}
+.row{display:flex;gap:8px;margin:10px 0}
+.btn{flex:1;padding:14px;border:0;border-radius:var(--r);background:var(--amb);color:#1A1200;font-size:16px;font-weight:600}
+.btn.alt{background:var(--panel);color:var(--ink);border:1px solid var(--line)}
+.card{background:var(--panel);border-radius:var(--r);padding:12px;margin-top:12px}
+.card img{width:100%;border-radius:10px;aspect-ratio:16/9;object-fit:cover}
+.card h2{font-size:16px;font-weight:500;margin-top:8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--ink);font-size:15px}
+.chip[aria-pressed=true]{background:var(--teal);color:#06231F;border-color:var(--teal)}
+video{width:100%;border-radius:10px;background:#000;max-height:40vh}
+input[type=range]{width:100%;accent-color:var(--amb);margin:6px 0}
+label.opt{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;margin:8px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.stats div{background:var(--panel);border-radius:var(--r);padding:12px;text-align:center}
+.stats b{display:block;font:600 22px 'Chakra Petch',sans-serif}
+.stats span{color:var(--mut);font-size:13px}
+small,#lab{color:var(--mut);font-size:13px}
+footer{margin-top:24px;text-align:center}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header><h1>Dockline</h1><span id="ping" class="num"></span></header>
+
+<div id="hud"><svg viewBox="0 0 200 200" fill="none" stroke-linecap="round" aria-hidden="true">
+<circle class="ticks" cx="100" cy="100" r="95" stroke="#2A4266" stroke-width="5" stroke-dasharray="1.5 9"/>
+<circle cx="100" cy="100" r="80" stroke="#223A5E" stroke-width="10"/>
+<circle id="arc" cx="100" cy="100" r="80" stroke="#FFB938" stroke-width="10" transform="rotate(-90 100 100)"/>
+<circle class="scan" cx="100" cy="100" r="95" stroke="#3DD6C6" stroke-width="3" stroke-dasharray="50 548"/>
+</svg><div id="big" class="num"></div></div>
+<p id="status" role="status"></p>
+
+<main>
+<section id="t-dl">
+  <input id="url" type="text" inputmode="url" placeholder="Paste a YouTube, TikTok, Instagram, X link" autocomplete="off">
+  <div class="row"><button class="btn alt" id="paste">Paste</button><button class="btn" id="go">Get video</button></div>
+  <div id="res" class="card" hidden>
+    <img id="th" alt=""><h2 id="ti"></h2><small id="meta"></small>
+    <div class="chips" id="chips"></div>
+    <div class="row"><button class="btn" id="save">Save</button></div>
+  </div>
+</section>
+
+<section id="t-cut" hidden>
+  <div class="row"><label class="btn alt" style="text-align:center">Choose video or audio<input id="file" type="file" accept="video/*,audio/*" hidden></label></div>
+  <div id="cutbox" class="card" hidden>
+    <video id="pv" controls playsinline></video>
+    <input id="a" type="range" min="0" value="0" aria-label="Start">
+    <input id="b" type="range" min="0" value="0" aria-label="End">
+    <p id="lab"></p>
+    <div class="row"><button class="btn alt" id="seta">Start here</button><button class="btn alt" id="setb">End here</button></div>
+    <label class="opt"><input type="checkbox" id="exact"> Frame-exact (slower, re-encodes)</label>
+    <div class="row"><button class="btn" id="cut">Cut and save</button></div>
+  </div>
+</section>
+
+<section id="t-sp" hidden>
+  <div class="row"><button class="btn" id="test">Start speed test</button></div>
+  <div class="stats">
+    <div><b id="sd">–</b><span>Down Mbps</span></div>
+    <div><b id="su">–</b><span>Up Mbps</span></div>
+    <div><b id="sp">–</b><span>Ping ms</span></div>
+  </div>
+</section>
+</main>
+
+<footer><small>No ads, no accounts. Save only what you own or have permission to download.</small></footer>
+
+<nav class="tabs">
+  <button data-t="t-dl" aria-selected="true">Download</button>
+  <button data-t="t-cut" aria-selected="false">Cut</button>
+  <button data-t="t-sp" aria-selected="false">Speed</button>
+</nav>
+
+<iframe id="dlf" hidden></iframe>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const C=2*Math.PI*80,arc=$('#arc');arc.style.strokeDasharray=C;
+function hud(f,big,status,busy){arc.style.strokeDashoffset=C*(1-Math.max(0,Math.min(1,f)));$('#big').textContent=big;$('#status').textContent=status||'';$('#hud').classList.toggle('busy',!!busy)}
+hud(0,'Ready','Paste a link, cut a file or test your speed');
+
+$$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.setAttribute('aria-selected',x===b));$$('main section').forEach(s=>s.hidden=s.id!==b.dataset.t)});
+
+/* ---------- ping ---------- */
+async function ping(){const s=[];for(let i=0;i<6;i++){const t=performance.now();await fetch('/api/ping?'+Math.random(),{cache:'no-store'});s.push(performance.now()-t)}s.sort((a,b)=>a-b);return s[2]}
+ping().then(p=>$('#ping').textContent=Math.round(p)+' ms').catch(()=>{});
+
+/* ---------- download ---------- */
+let q='1080';
+$('#paste').onclick=async()=>{try{$('#url').value=await navigator.clipboard.readText();go()}catch{$('#url').focus()}};
+$('#go').onclick=go;
+async function go(){
+  const url=$('#url').value.trim();if(!url)return;
+  hud(.2,'…','Reading link',1);
+  try{
+    const r=await fetch('/api/info?url='+encodeURIComponent(url)),j=await r.json();
+    if(!r.ok)throw new Error(j.error);
+    $('#th').src=j.thumb||'';$('#ti').textContent=j.title;
+    const m=Math.floor((j.duration||0)/60),s=Math.round((j.duration||0)%60);
+    $('#meta').textContent=[j.uploader,j.duration?m+':'+String(s).padStart(2,'0'):''].filter(Boolean).join(' – ');
+    const hs=[2160,1440,1080,720,480,360].filter(h=>h<=j.maxHeight);
+    if(!hs.length)hs.push(1080);
+    q=String(hs.includes(1080)?1080:hs[0]);
+    $('#chips').innerHTML='';
+    [...hs,'audio'].forEach(h=>{const c=document.createElement('button');c.className='chip';c.textContent=h==='audio'?'MP3 audio':h==2160?'4K':h+'p';c.dataset.q=h;c.onclick=()=>pick(h);$('#chips').append(c)});
+    pick(q);$('#res').hidden=false;hud(0,'Ready','Choose a quality and save');
+  }catch(e){hud(0,'Error',e.message)}
+}
+function pick(h){q=String(h);$$('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.q===q))}
+$('#save').onclick=()=>{
+  const tok=Math.random().toString(36).slice(2),f=$('#dlf');
+  hud(.3,'Prep','Server is fetching at full speed',1);
+  const iv=setInterval(()=>{if(document.cookie.includes('dl'+tok)){clearInterval(iv);hud(1,'Done','Saving to your device');setTimeout(()=>hud(0,'Ready','Paste another link'),4000)}},250);
+  f.onload=()=>{try{const t=f.contentDocument.body.innerText;if(t&&!document.cookie.includes('dl'+tok)){clearInterval(iv);hud(0,'Error',JSON.parse(t).error||t)}}catch{}};
+  f.src=`/api/download?url=${encodeURIComponent($('#url').value.trim())}&q=${q}&t=${tok}`;
+};
+
+/* ---------- cutter ---------- */
+let file=null;const v=$('#pv'),A=$('#a'),B=$('#b');
+const fmt=s=>{s=+s;return Math.floor(s/60)+':'+(s%60).toFixed(1).padStart(4,'0')};
+const lab=()=>$('#lab').textContent=`${fmt(A.value)} to ${fmt(B.value)} (${(B.value-A.value).toFixed(1)} s)`;
+$('#file').onchange=e=>{
+  file=e.target.files[0];if(!file)return;
+  v.src=URL.createObjectURL(file);
+  v.onloadedmetadata=()=>{for(const s of[A,B]){s.max=v.duration;s.step=.01}A.value=0;B.value=v.duration;lab();$('#cutbox').hidden=false;hud(0,'Ready','Set start and end, then cut')};
+};
+A.oninput=()=>{if(+A.value>B.value-.1)A.value=B.value-.1;v.currentTime=A.value;lab()};
+B.oninput=()=>{if(+B.value<+A.value+.1)B.value=+A.value+.1;v.currentTime=B.value;lab()};
+$('#seta').onclick=()=>{A.value=Math.min(v.currentTime,B.value-.1);lab()};
+$('#setb').onclick=()=>{B.value=Math.max(v.currentTime,+A.value+.1);lab()};
+$('#cut').onclick=()=>{
+  const ext=(file.name.split('.').pop()||'mp4').toLowerCase(),x=new XMLHttpRequest();
+  x.open('POST',`/api/cut?ss=${A.value}&to=${B.value}&ext=${ext}&exact=${$('#exact').checked?1:0}`);
+  x.responseType='blob';
+  x.upload.onprogress=e=>hud(e.loaded/e.total*.8,Math.round(e.loaded/e.total*100)+'%','Uploading',1);
+  x.upload.onload=()=>hud(.85,'Cut','Trimming on the server',1);
+  x.onprogress=e=>e.lengthComputable&&hud(.85+.15*e.loaded/e.total,'Get','Downloading your clip',1);
+  x.onload=async()=>{
+    if(x.status!==200){try{hud(0,'Error',JSON.parse(await x.response.text()).error)}catch{hud(0,'Error','Cut failed')}return}
+    const l=document.createElement('a');l.href=URL.createObjectURL(x.response);l.download='cut_'+file.name;l.click();hud(1,'Done','Clip saved');
+  };
+  x.onerror=()=>hud(0,'Error','Network error');
+  x.send(file);
+};
+
+/* ---------- speed test ---------- */
+const mbps=(b,t)=>b*8/1e6/t,shown=(m,l)=>hud(Math.log10(1+m)/3,m<10?m.toFixed(1):Math.round(m),l+' (Mbps)',1);
+async function down(){
+  let bytes=0;const t0=performance.now(),ctl=new AbortController();
+  setTimeout(()=>ctl.abort(),8000);
+  const tick=setInterval(()=>shown(mbps(bytes,(performance.now()-t0)/1e3),'Downloading'),150);
+  await Promise.all([0,1,2,3].map(async()=>{try{const r=await fetch('/api/speed/down?mb=50&r='+Math.random(),{signal:ctl.signal,cache:'no-store'}),rd=r.body.getReader();for(;;){const{done,value}=await rd.read();if(done)break;bytes+=value.length}}catch{}}));
+  clearInterval(tick);return mbps(bytes,(performance.now()-t0)/1e3);
+}
+async function up(){
+  const ch=crypto.getRandomValues(new Uint8Array(65536)),blob=new Blob(Array(160).fill(ch)),ld=[0,0,0],t0=performance.now();
+  const sum=()=>ld.reduce((a,b)=>a+b);
+  const tick=setInterval(()=>shown(mbps(sum(),(performance.now()-t0)/1e3),'Uploading'),150);
+  await Promise.all(ld.map((_,i)=>new Promise(r=>{const x=new XMLHttpRequest();x.open('POST','/api/speed/up');x.upload.onprogress=e=>ld[i]=e.loaded;x.onloadend=r;x.send(blob)})));
+  clearInterval(tick);return mbps(sum(),(performance.now()-t0)/1e3);
+}
+$('#test').onclick=async()=>{
+  $('#test').disabled=true;
+  try{
+    hud(.1,'…','Measuring ping',1);const p=await ping();$('#sp').textContent=Math.round(p);
+    const d=await down();$('#sd').textContent=d.toFixed(1);
+    const u=await up();$('#su').textContent=u.toFixed(1);
+    hud(Math.log10(1+d)/3,d<10?d.toFixed(1):Math.round(d),'Download speed (Mbps)');
+  }catch{hud(0,'Error','Speed test failed')}
+  $('#test').disabled=false;
+};
+</script>
+</body>
+</html>
