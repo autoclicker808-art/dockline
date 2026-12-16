@@ -11,6 +11,8 @@ const HOSTS = /(^|\.)(youtube\.com|youtu\.be|tiktok\.com|instagram\.com|facebook
 const QUALITY = ['audio', '2160', '1440', '1080', '720', '480', '360'];
 const EXT = /^(mp4|mov|mkv|webm|mp3|m4a|wav|aac|ogg|flac)$/;
 const MAX_JOBS = 4;
+const YT = ['--js-runtimes', 'node']; // YouTube needs a JS runtime for yt-dlp
+const why = r => (r.err.trim().split('\n').filter(Boolean).pop() || '').replace(/^ERROR:\s*/, '').slice(0, 220);
 let busy = 0;
 
 const run = (cmd, args) => new Promise(resolve => {
@@ -44,8 +46,8 @@ async function job(res, fn) {
 app.get('/api/info', async (req, res) => {
   const url = okUrl(req.query.url);
   if (!url) return fail(res, 400, 'That link is not supported.');
-  const r = await run('yt-dlp', ['-J', '--no-playlist', '--no-warnings', '--', url]);
-  if (r.code) return fail(res, 502, 'Could not read this link. It may be private or restricted.');
+  const r = await run('yt-dlp', ['-J', ...YT, '--no-playlist', '--no-warnings', '--', url]);
+  if (r.code) return fail(res, 502, 'Could not read this link: ' + why(r));
   const j = JSON.parse(r.out);
   const heights = [...new Set((j.formats || []).filter(f => f.vcodec && f.vcodec !== 'none' && f.height).map(f => f.height))];
   res.json({
@@ -65,9 +67,9 @@ app.get('/api/download', (req, res) => {
       ? ['-f', 'bestaudio', '-x', '--audio-format', 'mp3', '--audio-quality', '0']
       : ['-f', `bv*[height<=${q}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${q}]+ba/b[height<=${q}]/b`,
          '--merge-output-format', 'mp4'];
-    const r = await run('yt-dlp', [...base, ...fmt, '--', url]);
+    const r = await run('yt-dlp', [...YT, ...base, ...fmt, '--', url]);
     const f = (await fs.readdir(dir))[0];
-    if (r.code || !f) { clean(); return fail(res, 502, 'Could not download this video. It may be private or restricted.'); }
+    if (r.code || !f) { clean(); return fail(res, 502, 'Could not download: ' + why(r)); }
     if (req.query.t) res.cookie('dl' + String(req.query.t).replace(/\W/g, ''), '1', { maxAge: 60000 });
     res.download(path.join(dir, f), () => clean());
   });
